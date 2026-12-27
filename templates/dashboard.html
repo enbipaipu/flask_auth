@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ダッシュボード — Sable</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- jsQR: WebカメラフレームからQRコードをデコードするライブラリ -->
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --ink: #0e0d0b;
+      --paper: #f5f0e8;
+      --cream: #ede8de;
+      --accent: #c9a96e;
+      --muted: #8a8070;
+      --error: #9b3a3a;
+      --ok: #3a7a4a;
+    }
+
+    body {
+      min-height: 100vh;
+      background: var(--paper);
+      font-family: 'DM Mono', monospace;
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ─── Nav ─── */
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1.4rem 3rem;
+      border-bottom: 1px solid #d9d3c5;
+      background: var(--paper);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .nav-brand {
+      font-family: 'Cormorant Garamond', serif;
+      font-size: 1.6rem; font-weight: 300;
+      letter-spacing: .15em; color: var(--ink);
+    }
+    .nav-right { display: flex; align-items: center; gap: 1.5rem; }
+    .nav-user {
+      font-size: .62rem; letter-spacing: .18em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    form.logout-form button {
+      background: none; border: 1px solid #ccc5b0;
+      padding: .45rem 1.1rem; font-family: 'DM Mono', monospace;
+      font-size: .6rem; letter-spacing: .2em;
+      text-transform: uppercase; color: var(--muted);
+      cursor: pointer; transition: all .2s;
+    }
+    form.logout-form button:hover { border-color: var(--ink); color: var(--ink); }
+
+    /* ─── Main layout: 2 columns ─── */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1px;
+      background: #d9d3c5;
+      align-items: stretch;
+    }
+
+    .panel {
+      background: var(--paper);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+      gap: 1.5rem;
+    }
+
+    .panel-title {
+      font-size: .6rem; letter-spacing: .28em;
+      text-transform: uppercase; color: var(--accent);
+      align-self: flex-start;
+    }
+
+    /* ─── QR panel ─── */
+    #qr-canvas {
+      padding: 1.2rem;
+      background: #fff;
+      border: 1px solid #d9d3c5;
+      display: none;
+    }
+    #qr-canvas canvas, #qr-canvas img { display: block; }
+
+    /* ─── Camera panel ─── */
+    .camera-wrap {
+      position: relative;
+      width: 280px; height: 280px;
+      background: var(--ink);
+      overflow: hidden;
+      display: none;
+    }
+    .camera-wrap.active { display: block; }
+
+    #video {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* スキャン枠 */
+    .scan-frame {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .scan-frame::before, .scan-frame::after,
+    .scan-frame span::before, .scan-frame span::after {
+      content: '';
+      position: absolute;
+      width: 24px; height: 24px;
+      border-color: var(--accent);
+      border-style: solid;
+    }
+    .scan-frame::before  { top: 20px;    left: 20px;   border-width: 2px 0 0 2px; }
+    .scan-frame::after   { top: 20px;    right: 20px;  border-width: 2px 2px 0 0; }
+    .scan-frame span::before { bottom: 20px; left: 20px;   border-width: 0 0 2px 2px; }
+    .scan-frame span::after  { bottom: 20px; right: 20px;  border-width: 0 2px 2px 0; }
+
+    /* スキャンライン */
+    .scan-line {
+      position: absolute;
+      left: 20px; right: 20px; height: 1px;
+      background: var(--accent);
+      opacity: .7;
+      animation: scan 2s ease-in-out infinite;
+      top: 20px;
+    }
+    @keyframes scan {
+      0%   { top: 20px; }
+      50%  { top: calc(100% - 20px); }
+      100% { top: 20px; }
+    }
+
+    .camera-status {
+      font-size: .62rem; letter-spacing: .14em;
+      color: var(--muted); text-align: center;
+    }
+    .camera-status.ok    { color: var(--ok); }
+    .camera-status.error { color: var(--error); }
+
+    /* ─── OTP panel (hidden panel, replaces camera panel after scan) ─── */
+    #otp-panel {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
+      width: 100%;
+    }
+    #otp-panel.visible { display: flex; }
+
+    .otp-input {
+      width: 100%; max-width: 280px;
+      background: var(--cream);
+      border: 1px solid transparent;
+      border-bottom: 1px solid #ccc5b0;
+      padding: .75rem .9rem;
+      font-family: 'DM Mono', monospace;
+      font-size: 1.6rem; letter-spacing: .5em;
+      color: var(--ink); text-align: center; outline: none;
+      transition: border-color .2s, background .2s;
+    }
+    .otp-input:focus { border-bottom-color: var(--accent); background: #ede9df; }
+
+    .msg-box {
+      width: 100%; max-width: 280px;
+      padding: .65rem 1rem; font-size: .68rem;
+      letter-spacing: .04em; line-height: 1.7;
+    }
+    .msg-box.error { background: #f7eded; border-left: 3px solid var(--error); color: var(--error); }
+    .msg-box.ok    { background: #edf7ef; border-left: 3px solid var(--ok);    color: var(--ok); }
+
+    /* ─── Buttons ─── */
+    .btn {
+      width: 100%; max-width: 280px;
+      padding: .85rem; background: var(--ink);
+      color: var(--paper); border: none;
+      font-family: 'DM Mono', monospace;
+      font-size: .68rem; letter-spacing: .22em;
+      text-transform: uppercase; cursor: pointer;
+      transition: background .2s;
+    }
+    .btn:hover    { background: #2a2620; }
+    .btn:disabled { background: #bbb; cursor: not-allowed; }
+    .btn.outline {
+      background: none; color: var(--muted);
+      border: 1px solid #ccc5b0;
+    }
+    .btn.outline:hover { border-color: var(--ink); color: var(--ink); background: none; }
+
+    .timer {
+      font-size: .6rem; letter-spacing: .15em;
+      color: var(--muted); text-align: center;
+    }
+    .timer span { color: var(--accent); }
+
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(14px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .rise { animation: rise .5s cubic-bezier(.22,1,.36,1) both; }
+
+    @media (max-width: 700px) {
+      main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-brand">Sable</div>
+  <div class="nav-right">
+    <span class="nav-user">{{ email }}</span>
+    <form class="logout-form" method="POST" action="/logout">
+      <button type="submit">ログアウト</button>
+    </form>
+  </div>
+</nav>
+
+<main>
+
+  <!-- ── 左: QRコード生成 ── -->
+  <div class="panel" id="panel-qr">
+    <div class="panel-title">Step 1 — QRコード生成</div>
+
+    <div id="qr-canvas"></div>
+
+    <p style="font-size:.66rem; color:var(--muted); line-height:1.8; text-align:center; max-width:260px;">
+      ボタンを押してQRコードを生成し、<br>右のカメラで読み取ってください。
+    </p>
+
+    <button class="btn" id="btn-gen">QRコードを生成</button>
+  </div>
+
+  <!-- ── 右: カメラ / OTP入力 ── -->
+  <div class="panel" id="panel-camera">
+    <div class="panel-title" id="right-title">Step 2 — カメラでスキャン</div>
+
+    <!-- カメラビュー -->
+    <div class="camera-wrap" id="camera-wrap">
+      <video id="video" autoplay muted playsinline></video>
+      <div class="scan-frame"><span></span></div>
+      <div class="scan-line"></div>
+    </div>
+
+    <p class="camera-status" id="cam-status">カメラを起動しています…</p>
+
+    <button class="btn outline" id="btn-camera" style="display:none;">カメラを起動</button>
+
+    <!-- OTP入力（スキャン成功後に表示） -->
+    <div id="otp-panel">
+      <div class="msg-box ok rise" id="sent-msg">
+        メールにOTPを送信しました。<br>届いた6桁のコードを入力してください。
+      </div>
+      <div class="msg-box error rise" id="otp-error" style="display:none;"></div>
+
+      <input class="otp-input rise" type="text" id="otp-input"
+             maxlength="6" inputmode="numeric" pattern="[0-9]{6}"
+             placeholder="000000" autocomplete="one-time-code">
+
+      <button class="btn rise" id="btn-verify">認証する</button>
+
+      <div class="timer">残り時間: <span id="countdown">5:00</span></div>
+
+      <button class="btn outline rise" id="btn-rescan">もう一度スキャン</button>
+    </div>
+  </div>
+
+</main>
+
+<!-- hidden canvas for jsQR frame sampling -->
+<canvas id="jsqr-canvas" style="display:none;"></canvas>
+
+<script>
+const TRIGGER_URL = '{{ trigger_url }}';
+
+// ── DOM refs ──
+const btnGen      = document.getElementById('btn-gen');
+const qrCanvas    = document.getElementById('qr-canvas');
+const cameraWrap  = document.getElementById('camera-wrap');
+const video       = document.getElementById('video');
+const camStatus   = document.getElementById('cam-status');
+const btnCamera   = document.getElementById('btn-camera');
+const rightTitle  = document.getElementById('right-title');
+const otpPanel    = document.getElementById('otp-panel');
+const otpInput    = document.getElementById('otp-input');
+const btnVerify   = document.getElementById('btn-verify');
+const btnRescan   = document.getElementById('btn-rescan');
+const otpError    = document.getElementById('otp-error');
+const countdown   = document.getElementById('countdown');
+const jsqrCanvas  = document.getElementById('jsqr-canvas');
+
+let stream        = null;
+let scanInterval  = null;
+let timerInterval = null;
+let currentToken  = null;
+let scanning      = false;
+let qrGenerated   = false;
+
+// ── Step1: QRコード生成 ──────────────────────────────
+btnGen.addEventListener('click', () => {
+  qrCanvas.innerHTML = '';
+  new QRCode(qrCanvas, {
+    text: TRIGGER_URL,
+    width: 200, height: 200,
+    colorDark: '#0e0d0b', colorLight: '#ffffff',
+    correctLevel: QRCode.CorrectLevel.M
+  });
+  qrCanvas.style.display = 'block';
+  btnGen.textContent = 'QRコードを再生成';
+  qrGenerated = true;
+
+  // カメラがまだ起動していなければ自動起動
+  if (!stream) startCamera();
+});
+
+// ── Step2: カメラ起動 ────────────────────────────────
+async function startCamera() {
+  cameraWrap.classList.add('active');
+  camStatus.textContent = 'カメラを起動しています…';
+  camStatus.className = 'camera-status';
+  btnCamera.style.display = 'none';
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 640 } }
+    });
+    video.srcObject = stream;
+    await video.play();
+    camStatus.textContent = 'QRコードをカメラにかざしてください';
+    startScan();
+  } catch (e) {
+    camStatus.textContent = 'カメラへのアクセスが拒否されました。';
+    camStatus.className = 'camera-status error';
+    btnCamera.textContent = 'カメラを再起動';
+    btnCamera.style.display = 'block';
+  }
+}
+
+btnCamera.addEventListener('click', startCamera);
+
+// ── jsQR スキャンループ ──────────────────────────────
+function startScan() {
+  if (scanInterval) return;
+  scanning = true;
+  scanInterval = setInterval(scanFrame, 200); // 200ms ごとにフレームを解析
+}
+
+function stopScan() {
+  scanning = false;
+  clearInterval(scanInterval);
+  scanInterval = null;
+}
+
+function scanFrame() {
+  if (!scanning || video.readyState !== video.HAVE_ENOUGH_DATA) return;
+
+  const ctx = jsqrCanvas.getContext('2d');
+  jsqrCanvas.width  = video.videoWidth;
+  jsqrCanvas.height = video.videoHeight;
+  ctx.drawImage(video, 0, 0, jsqrCanvas.width, jsqrCanvas.height);
+
+  const imageData = ctx.getImageData(0, 0, jsqrCanvas.width, jsqrCanvas.height);
+  const code = jsQR(imageData.data, imageData.width, imageData.height, {
+    inversionAttempts: 'dontInvert'
+  });
+
+  if (code && code.data === TRIGGER_URL) {
+    stopScan();
+    onQrDetected();
+  }
+}
+
+// ── QR検出 → OTP送信 ────────────────────────────────
+async function onQrDetected() {
+  camStatus.textContent = 'QRコードを検出しました。OTPを送信中…';
+  camStatus.className = 'camera-status ok';
+
+  try {
+    const res  = await fetch('/otp/trigger', { method: 'POST' });
+    const data = await res.json();
+
+    if (!data.ok) throw new Error(data.error || 'サーバーエラー');
+
+    currentToken = data.token;
+    showOtpPanel();
+  } catch (e) {
+    camStatus.textContent = 'エラー: ' + e.message;
+    camStatus.className = 'camera-status error';
+    // スキャン再開
+    startScan();
+  }
+}
+
+// ── OTPパネルを表示 ─────────────────────────────────
+function showOtpPanel() {
+  // カメラを止める
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+  cameraWrap.classList.remove('active');
+  camStatus.style.display = 'none';
+  rightTitle.textContent = 'Step 2 — OTPを入力';
+
+  otpError.style.display = 'none';
+  otpInput.value = '';
+  otpPanel.classList.add('visible');
+  otpInput.focus();
+  startCountdown();
+}
+
+// ── カウントダウン ───────────────────────────────────
+function startCountdown() {
+  clearInterval(timerInterval);
+  let seconds = 300;
+  timerInterval = setInterval(() => {
+    seconds--;
+    const m = Math.floor(seconds / 60);
+    const s = String(seconds % 60).padStart(2, '0');
+    countdown.textContent = `${m}:${s}`;
+    if (seconds <= 0) {
+      clearInterval(timerInterval);
+      countdown.textContent = '期限切れ';
+      countdown.style.color = '#9b3a3a';
+    }
+  }, 1000);
+}
+
+// ── OTP検証 ─────────────────────────────────────────
+btnVerify.addEventListener('click', verifyOtp);
+otpInput.addEventListener('keydown', e => { if (e.key === 'Enter') verifyOtp(); });
+
+async function verifyOtp() {
+  const entered = otpInput.value.trim();
+  if (entered.length !== 6) {
+    showOtpError('6桁のコードを入力してください。');
+    return;
+  }
+
+  btnVerify.disabled = true;
+  btnVerify.textContent = '確認中…';
+
+  try {
+    const formData = new FormData();
+    formData.append('token', currentToken);
+    formData.append('otp', entered);
+
+    const res  = await fetch('/otp/verify', { method: 'POST', body: formData });
+    const html = await res.text();
+
+    // 成功ページのHTMLに差し替え
+    document.open();
+    document.write(html);
+    document.close();
+  } catch (e) {
+    showOtpError('通信エラーが発生しました。再試行してください。');
+    btnVerify.disabled = false;
+    btnVerify.textContent = '認証する';
+  }
+}
+
+function showOtpError(msg) {
+  otpError.textContent = msg;
+  otpError.style.display = 'block';
+}
+
+// ── もう一度スキャン ─────────────────────────────────
+btnRescan.addEventListener('click', () => {
+  clearInterval(timerInterval);
+  otpPanel.classList.remove('visible');
+  camStatus.style.display = 'block';
+  rightTitle.textContent = 'Step 2 — カメラでスキャン';
+  currentToken = null;
+  startCamera();
+});
+</script>
+
+</body>
+</html>

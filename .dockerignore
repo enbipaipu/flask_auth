@@ -1,0 +1,9 @@
+.git
+.codex
+.agents
+.aws
+.env
+__pycache__
+*.py[cod]
+*:Zone.Identifier
+Dockerfile
